@@ -1,0 +1,9 @@
+{
+  // No DOM lib and no ambient types: a browser or Node API in src/ fails the typecheck.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024"],
+    "types": []
+  },
+  "include": ["src"]
+}

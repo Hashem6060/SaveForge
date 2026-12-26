@@ -1,0 +1,4 @@
+* text=auto eol=lf
+
+# Save fixtures are byte-exact test inputs: git must never convert them.
+fixtures/** -text
