@@ -8,7 +8,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p test"
   },
   "dependencies": {
-    "fflate": "^0.8.4"
+    "fflate": "^0.8.4",
+    "lz-string": "^1.5.0"
   },
   "devDependencies": {
     "@types/sql.js": "^1.16.1",

@@ -16,8 +16,8 @@ export function OpenScreen({ onFiles, onPaste, onBatch }: Props) {
       <div>
         <h1 className="text-3xl font-bold">Open any save. Forge it into whatever you want.</h1>
         <p className="mt-2 opacity-70">
-          JSON, Base64 save codes, gzip saves, SQLite databases and plain text open as editable
-          values. Anything else opens in the hex editor.
+          Twine (SugarCube) saves, JSON, Base64 and LZString save codes, gzip saves, SQLite
+          databases and plain text open as editable values. Anything else opens in the hex editor.
         </p>
       </div>
 

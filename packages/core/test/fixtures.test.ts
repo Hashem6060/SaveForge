@@ -1,5 +1,5 @@
-// Real saves (see docs/formats/), checked against expected JSON that fixtures/make_expected.py
-// produced with Python's decoders.
+// Real saves (see docs/formats/), checked against expected JSON from an independent source:
+// Python's decoders (fixtures/make_expected.py) or, for SugarCube, the running game.
 import { readdirSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,8 @@ import {
 import { detected, FIXTURES, fixture, format } from "./support";
 
 const EDITS: Record<string, Edit> = {
+  "lzstring-sugarcube/forge-2.36.1.save": { op: "set", path: ["gold"], value: 999 },
+  "lzstring-sugarcube/forge-2.37.3.save": { op: "set", path: ["hero", "level"], value: 40 },
   "json/adarkroom.json": { op: "set", path: ["stores", "wood"], value: 99999 },
   "base64-json/adarkroom-export.txt": { op: "set", path: ["stores", "wood"], value: 99999 },
   "gzip-json/bitburner.json.gz": { op: "set", path: ["data", "VersionSave"], value: "99" },

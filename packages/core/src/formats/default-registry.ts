@@ -1,8 +1,10 @@
 import { base64Codec } from "./base64";
 import { gzipCodec } from "./gzip";
 import { jsonFormat } from "./json";
+import { lzStringCodec } from "./lzstring";
 import { FormatRegistry } from "./registry";
 import { type SqliteEngine, sqliteFormat } from "./sqlite";
+import { sugarcubeFormat } from "./sugarcube";
 import { textFormat } from "./text";
 import { wrapped } from "./wrapped";
 
@@ -16,6 +18,8 @@ export function createDefaultRegistry(sqlite: SqliteEngine): FormatRegistry {
     wrapped(base64Codec, jsonFormat),
     wrapped(base64Codec, textFormat),
     wrapped(base64Codec, gzipJson),
+    wrapped(lzStringCodec, sugarcubeFormat),
+    wrapped(lzStringCodec, jsonFormat),
     sqliteFormat(sqlite),
   ];
   const registry = new FormatRegistry();

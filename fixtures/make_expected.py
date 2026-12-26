@@ -1,5 +1,7 @@
 """Writes <fixture>.expected.json using Python's own decoders, independently of SaveForge.
 
+The SugarCube fixtures are not covered: their expected values were reported by the game itself.
+
 Run after adding or replacing a fixture: python fixtures/make_expected.py
 """
 

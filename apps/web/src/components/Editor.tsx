@@ -206,10 +206,12 @@ export function Editor({ file, unsaved, onClose }: Props) {
   const tabs = (Object.keys(TABS) as Tab[]).filter((id) => {
     if (id === "hex" || id === "changes") return true;
     if (file.candidates.length === 0) return false;
-    return id !== "raw" || (format ?? file.candidates[0])?.id.endsWith("json");
+    const opened = (format ?? file.candidates[0])?.id;
+    // Databases hold binary data, and a text file is already raw.
+    return id !== "raw" || (opened !== "sqlite" && !opened?.endsWith("text"));
   });
   const textual =
-    (file.pasted || format?.id.startsWith("base64")) &&
+    (file.pasted || /^(base64|lzstring)/.test(format?.id ?? "")) &&
     printableText(session.kind === "hex" ? session.buffer.bytes : session.source) !== undefined;
 
   return (
@@ -292,6 +294,12 @@ export function Editor({ file, unsaved, onClose }: Props) {
       {format?.id === "sqlite" && (
         <p className="border-l-4 border-accent bg-panel px-3 py-1 text-sm">
           Close the game first: only the database file itself is read and written.
+        </p>
+      )}
+      {format?.id === "lzstring-sugarcube" && (
+        <p className="border-l-4 border-accent bg-panel px-3 py-1 text-sm">
+          These are the game variables at the point where you saved. If a value snaps back after
+          loading, that scene sets it itself.
         </p>
       )}
       <p

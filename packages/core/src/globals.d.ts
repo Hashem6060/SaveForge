@@ -9,3 +9,4 @@ declare class TextDecoder {
 }
 declare function atob(data: string): string;
 declare function btoa(data: string): string;
+declare function structuredClone<T>(value: T): T;
