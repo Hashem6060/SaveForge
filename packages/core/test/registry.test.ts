@@ -7,7 +7,7 @@ function format(id: string, confidence: number, extensions: string[] = []): Save
     name: id,
     extensions,
     detect: () => confidence,
-    parse: (bytes) => ({ formatId: id, root: bytes }),
+    parse: (bytes) => ({ formatId: id, source: bytes, root: bytes }),
     serialize: (doc) => doc.root as Uint8Array,
   };
 }

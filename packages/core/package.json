@@ -6,5 +6,12 @@
   "exports": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p test"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "@types/sql.js": "^1.16.1",
+    "sql.js": "^1.17.0"
   }
 }
