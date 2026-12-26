@@ -1,10 +1,144 @@
+import {
+  encodeUtf8,
+  type FormatRegistry,
+  type Opened,
+  openSave,
+  type SaveFile,
+} from "@saveforge/core";
+import { useEffect, useRef, useState } from "react";
+import { initialTheme, loadRegistry, readFiles, setTheme, type Theme } from "./browser";
+import { BatchScreen } from "./components/BatchScreen";
+import { Editor, type OpenFile } from "./components/Editor";
+import { Logo } from "./components/Logo";
+import { OpenScreen } from "./components/OpenScreen";
+
+type View =
+  | { readonly screen: "open" }
+  | { readonly screen: "editor"; readonly id: number; readonly file: OpenFile }
+  | {
+      readonly screen: "batch";
+      readonly registry: FormatRegistry;
+      readonly files: readonly SaveFile[];
+    };
+
 export function App() {
+  const [view, setView] = useState<View>({ screen: "open" });
+  const [problem, setProblem] = useState<string>();
+  const [theme, setThemeState] = useState<Theme>(initialTheme);
+  const unsaved = useRef(false);
+  const opened = useRef(0);
+
+  const canDiscard = () => !unsaved.current || confirm("Discard your unsaved changes?");
+
+  async function open(files: readonly SaveFile[], pasted: boolean) {
+    const [first] = files;
+    if (!first || !canDiscard()) return;
+    try {
+      const registry = await loadRegistry();
+      setProblem(undefined);
+      unsaved.current = false;
+      if (files.length > 1) {
+        setView({ screen: "batch", registry, files });
+        return;
+      }
+      const result: Opened = openSave(registry, first.bytes, first.name);
+      opened.current++;
+      setView({ screen: "editor", id: opened.current, file: { ...first, pasted, ...result } });
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
+
+  async function openBatch(files: readonly SaveFile[]) {
+    try {
+      setView({ screen: "batch", registry: await loadRegistry(), files });
+      setProblem(undefined);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
+
+  function home() {
+    if (!canDiscard()) return;
+    unsaved.current = false;
+    setView({ screen: "open" });
+  }
+
+  // A file dropped anywhere opens; several go to batch edit.
+  useEffect(() => {
+    const allow = (event: DragEvent) => event.preventDefault();
+    const drop = async (event: DragEvent) => {
+      event.preventDefault();
+      const files = await readFiles(event.dataTransfer?.files ?? []);
+      if (view.screen === "batch") {
+        setView({ ...view, files: [...view.files, ...files] });
+      } else {
+        await open(files, false);
+      }
+    };
+    const leave = (event: BeforeUnloadEvent) => {
+      if (unsaved.current) event.preventDefault();
+    };
+    window.addEventListener("dragover", allow);
+    window.addEventListener("drop", drop);
+    window.addEventListener("beforeunload", leave);
+    return () => {
+      window.removeEventListener("dragover", allow);
+      window.removeEventListener("drop", drop);
+      window.removeEventListener("beforeunload", leave);
+    };
+  });
+
   return (
-    <main className="mx-auto max-w-3xl px-6 py-16">
-      <h1 className="border-b border-edge pb-3 text-4xl font-bold">
-        Save<span className="text-accent">Forge</span>
-      </h1>
-      <p className="mt-3 text-lg">Open any save. Forge it into whatever you want.</p>
-    </main>
+    <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 sm:px-6">
+      <header className="flex items-center gap-3 border-b border-edge py-3">
+        <button type="button" className="flex cursor-pointer items-center gap-2" onClick={home}>
+          <Logo />
+          <span className="text-xl font-bold tracking-tight">
+            Save<span className="text-accent-text">Forge</span>
+          </span>
+        </button>
+        <span className="hidden text-sm opacity-60 sm:inline">
+          Your files stay on this computer
+        </span>
+        <button
+          type="button"
+          className="btn ml-auto"
+          onClick={() => {
+            const next = theme === "dark" ? "light" : "dark";
+            setTheme(next);
+            setThemeState(next);
+          }}
+        >
+          {theme === "dark" ? "Light theme" : "Dark theme"}
+        </button>
+      </header>
+
+      <main className="flex-1 py-5">
+        {problem && (
+          <p role="alert" className="problem mb-4">
+            {problem}
+          </p>
+        )}
+        {view.screen === "open" && (
+          <OpenScreen
+            onFiles={(files) => open(files, false)}
+            onPaste={(code) => open([{ name: "save-code.txt", bytes: encodeUtf8(code) }], true)}
+            onBatch={() => openBatch([])}
+          />
+        )}
+        {view.screen === "editor" && (
+          <Editor key={view.id} file={view.file} unsaved={unsaved} onClose={home} />
+        )}
+        {view.screen === "batch" && (
+          <BatchScreen
+            registry={view.registry}
+            files={view.files}
+            onFiles={(files) => setView({ ...view, files })}
+            onClose={home}
+          />
+        )}
+      </main>
+    </div>
   );
 }

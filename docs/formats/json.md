@@ -14,6 +14,8 @@ Scalar root: 30.
 - Integers beyond ±(2^53 − 1) are read as `bigint` and stay exact.
 - A number written with `.` or an exponent keeps a `.0` when set to a whole number.
 - New values are written compactly, without indentation.
+- A string that holds a JSON object or array can be edited as that object or list. The string is
+  rewritten by the same rules, and undo restores it exactly.
 
 ## Not supported (the file is then treated as plain text)
 

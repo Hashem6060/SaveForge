@@ -22,5 +22,5 @@ gzip content that is not JSON is not claimed.
 `fixtures/gzip-json/bitburner.json.gz`: Bitburner 3.0.2 (5b36fe2), a new game saved with
 Options → Export Game. Header: no file name, XFL 0, OS byte `0x0a`.
 
-Unknown: several Bitburner values, including `data.PlayerSave` (which holds money and skills), are
-JSON documents stored inside strings. They are edited as strings; nested JSON is not expanded.
+Several Bitburner values, including `data.PlayerSave` (which holds money and skills), are JSON
+documents stored inside strings. They are edited as objects; see [JSON](json.md).

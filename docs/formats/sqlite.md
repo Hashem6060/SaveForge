@@ -19,7 +19,8 @@ SQLite's internal tables are not shown.
   with foreign keys enforced. Schema, indexes and free pages are left to SQLite. The WAL or
   rollback-journal mode in the header is kept.
 - The result is read back and compared with the edit. Nothing is returned if the database stored
-  something else: type affinity conversion, a trigger, a cascade or an assigned key.
+  something else: type affinity conversion, a trigger, a cascade or an assigned key. The one
+  accepted difference is a whole number stored as integer or real, as its column declares.
 - Columns and tables cannot be added or removed.
 - Rows keep their identity only while their cells are edited. Replacing a whole row object is
   saved as a delete and an insert, which can give it a new rowid.

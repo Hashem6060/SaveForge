@@ -124,13 +124,21 @@ export function parseJson(text: string): JsonNode {
   return root;
 }
 
-/** Compact JSON for values that have no original text. */
-function emit(value: SaveValue): string {
-  if (value instanceof Map) {
-    const entries = [...value].map(([key, item]) => `${JSON.stringify(key)}:${emit(item)}`);
-    return `{${entries.join(",")}}`;
+/** JSON for values that have no original text: compact, or indented when `pad` is given. */
+export function formatJson(value: SaveValue, pad?: string): string {
+  if (value instanceof Map || Array.isArray(value)) {
+    const inner = pad === undefined ? undefined : `${pad}  `;
+    const colon = pad === undefined ? ":" : ": ";
+    const items =
+      value instanceof Map
+        ? [...value].map(
+            ([key, item]) => `${JSON.stringify(key)}${colon}${formatJson(item, inner)}`,
+          )
+        : value.map((item) => formatJson(item, inner));
+    const [open, close] = value instanceof Map ? ["{", "}"] : ["[", "]"];
+    if (inner === undefined || items.length === 0) return `${open}${items.join(",")}${close}`;
+    return `${open}\n${inner}${items.join(`,\n${inner}`)}\n${pad}${close}`;
   }
-  if (Array.isArray(value)) return `[${value.map(emit).join(",")}]`;
   if (value instanceof Uint8Array) throw new Error("JSON cannot store binary data");
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "number") {
@@ -147,7 +155,7 @@ export function printJson(text: string, node: JsonNode, value: SaveValue): strin
 
   const isObject = value instanceof Map && node.value instanceof Map;
   if (!isObject && !(Array.isArray(value) && Array.isArray(node.value))) {
-    const written = emit(value);
+    const written = formatJson(value);
     // Keep a float a float: some games reject "2" where they wrote "2.0".
     const wasFloat = typeof node.value === "number" && /[.eE]/.test(original);
     return wasFloat && typeof value === "number" && !/[.eE]/.test(written)
@@ -192,8 +200,25 @@ export function printJson(text: string, node: JsonNode, value: SaveValue): strin
         const colon = first ? text.slice(first.keyEnd, first.node.start) : ":";
         out += JSON.stringify(key) + colon;
       }
-      out += emit(item);
+      out += formatJson(item);
     }
   });
   return `${out}${suffix}${close}`;
+}
+
+/** `text` with its JSON changed to hold `value`, keeping the layout of unchanged parts. */
+export function rewriteJson(text: string, value: SaveValue): string {
+  const tree = parseJson(text);
+  return text.slice(0, tree.start) + printJson(text, tree, value) + text.slice(tree.end);
+}
+
+/** The tree inside a string holding a JSON object or array, or undefined for other strings. */
+export function expandJson(text: string): SaveValue | undefined {
+  const first = /\S/.exec(text)?.[0];
+  if (first !== "{" && first !== "[") return undefined;
+  try {
+    return parseJson(text).value;
+  } catch {
+    return undefined;
+  }
 }

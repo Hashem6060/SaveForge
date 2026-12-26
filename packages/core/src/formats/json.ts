@@ -1,6 +1,6 @@
 // Format notes: docs/formats/json.md
 import { decodeUtf8, encodeUtf8 } from "../bytes";
-import { parseJson, printJson } from "./json-syntax";
+import { parseJson, rewriteJson } from "./json-syntax";
 import type { SaveFormat } from "./save-format";
 
 export const jsonFormat: SaveFormat = {
@@ -24,9 +24,7 @@ export const jsonFormat: SaveFormat = {
 
   serialize(doc) {
     const text = decodeUtf8(doc.source);
-    const tree = parseJson(text);
-    const edited = printJson(text, tree, doc.root);
-    if (edited === text.slice(tree.start, tree.end)) return doc.source;
-    return encodeUtf8(text.slice(0, tree.start) + edited + text.slice(tree.end));
+    const edited = rewriteJson(text, doc.root);
+    return edited === text ? doc.source : encodeUtf8(edited);
   },
 };

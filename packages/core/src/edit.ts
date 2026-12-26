@@ -1,3 +1,4 @@
+import { expandJson, rewriteJson } from "./formats/json-syntax";
 import type { SaveDocument, SaveValue } from "./formats/save-format";
 
 export type Path = readonly (string | number)[];
@@ -11,7 +12,10 @@ export type Edit =
   | { readonly op: "add"; readonly path: Path; readonly value: SaveValue; readonly index?: number }
   | { readonly op: "remove"; readonly path: Path };
 
-/** Applies `edit` to the document in place and returns the edit that reverts it. */
+/**
+ * Applies `edit` to the document in place and returns the edit that reverts it. A path may
+ * continue into a string that holds JSON; the string is then rewritten as a whole.
+ */
 export function applyEdit(doc: SaveDocument, edit: Edit): Edit {
   const { op, path } = edit;
   const key = path.at(-1);
@@ -24,7 +28,16 @@ export function applyEdit(doc: SaveDocument, edit: Edit): Edit {
   }
 
   let parent: SaveValue | undefined = doc.root;
-  for (const step of path.slice(0, -1)) {
+  for (const [depth, step] of path.entries()) {
+    if (typeof parent === "string") {
+      const inner = expandJson(parent);
+      if (inner === undefined) break;
+      const nested: SaveDocument = { ...doc, root: inner };
+      applyEdit(nested, { ...edit, path: path.slice(depth) });
+      const value = rewriteJson(parent, nested.root);
+      return applyEdit(doc, { op: "set", path: path.slice(0, depth), value });
+    }
+    if (depth === path.length - 1) break;
     if (parent instanceof Map && typeof step === "string") parent = parent.get(step);
     else if (Array.isArray(parent) && typeof step === "number") parent = parent[step];
     else parent = undefined;

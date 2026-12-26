@@ -101,9 +101,20 @@ describe("sqlite", () => {
     expect([saved[18], saved[19]]).toEqual([2, 2]);
   });
 
+  it("lets the column decide whether a whole number is an integer or a real", () => {
+    const saved = save(
+      bytes,
+      { op: "set", path: ["hero", 0, "gold"], value: 12 },
+      { op: "set", path: ["hero", 0, "luck"], value: 3n },
+    );
+    expect(select(saved, "SELECT typeof(gold), typeof(luck) FROM hero WHERE id = 1")).toEqual([
+      ["integer", "real"],
+    ]);
+  });
+
   it.each([
     ["a type conversion", { op: "set", path: ["hero", 0, "gold"], value: "12" }],
-    ["a real in place of an integer", { op: "set", path: ["hero", 0, "gold"], value: 12 }],
+    ["a fraction in an integer column", { op: "set", path: ["hero", 0, "id"], value: 1.5 }],
     ["a duplicate unique value", { op: "set", path: ["hero", 0, "name"], value: "Bo" }],
     ["a boolean", { op: "set", path: ["hero", 0, "gold"], value: true }],
     ["a missing column", { op: "remove", path: ["hero", 0, "gold"] }],

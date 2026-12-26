@@ -235,12 +235,16 @@ export function sqliteFormat(engine: SqliteEngine): SaveFormat {
       bytes.set(doc.source.subarray(18, 20), 18);
 
       // Type affinity, triggers and cascades can store something other than what was
-      // asked. Compare as unordered rows: new rows sort by their assigned rowid.
+      // asked. Compare as unordered rows: new rows sort by their assigned rowid. A whole
+      // number may come back as either integer or real, whichever the column declares.
       const written = read(bytes);
       for (const { name, columns } of stored.tables) {
         const [expected, actual] = [edited, written.root].map((root) =>
           (root.get(name) as Row[])
-            .map((row) => encode(columns.map((column) => row.get(column) as SaveValue)))
+            .map((row) => {
+              const values = columns.map((column) => row.get(column) as SaveValue);
+              return encode(values.map((v) => (Number.isInteger(v) ? BigInt(v as number) : v)));
+            })
             .sort()
             .join("\n"),
         );

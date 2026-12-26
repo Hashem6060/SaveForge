@@ -1,7 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { initialTheme } from "./browser";
 import "./index.css";
+
+document.documentElement.dataset.theme = initialTheme();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root is missing from index.html");

@@ -1,5 +1,6 @@
 import { equalBytes } from "./bytes";
 import type { Path } from "./edit";
+import { expandJson } from "./formats/json-syntax";
 import type { SaveValue } from "./formats/save-format";
 
 /** Deep equality. Map entry order counts, because it is file order. */
@@ -83,7 +84,12 @@ export function diffValues(before: SaveValue, after: SaveValue): Change[] {
         else walk(a[partner] as SaveValue, value, [...path, i]);
       });
     } else if (!equalValues(a, b)) {
-      changes.push({ path, before: a, after: b });
+      // Report what changed inside a JSON string rather than two walls of text.
+      const before = typeof a === "string" ? expandJson(a) : undefined;
+      const after = typeof b === "string" ? expandJson(b) : undefined;
+      const count = changes.length;
+      if (before !== undefined && after !== undefined) walk(before, after, path);
+      if (changes.length === count) changes.push({ path, before: a, after: b });
     }
   }
 
