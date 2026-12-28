@@ -39,7 +39,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI4N0EyRTgzMUQyMDU0NUMKUldSY1ZDQWRneTU2S0RKeGo1V1RMTVVXcFZWZFJPUEVUUnd5amxGdWozQUhpVENyd1dTYUl2enkK",
-      "endpoints": [],
+      "endpoints": ["https://github.com/Hashem6060/SaveForge/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
   }
