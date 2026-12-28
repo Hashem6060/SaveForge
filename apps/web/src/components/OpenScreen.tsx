@@ -1,15 +1,24 @@
 import type { SaveFile } from "@saveforge/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { readFiles } from "../browser";
+import { baseName, type DiskSave, isDesktop, openSaves, pickSaves, recentSaves } from "../desktop";
 
 interface Props {
   onFiles(files: SaveFile[]): void;
+  /** Desktop only: saves being read from disk. */
+  onDisk(loading: Promise<DiskSave[]>): void;
   onPaste(code: string): void;
   onBatch(): void;
 }
 
-export function OpenScreen({ onFiles, onPaste, onBatch }: Props) {
+export function OpenScreen({ onFiles, onDisk, onPaste, onBatch }: Props) {
   const [code, setCode] = useState("");
+  const [recent, setRecent] = useState<string[]>([]);
+
+  useEffect(() => {
+    // Without a readable list there is simply nothing to offer.
+    if (isDesktop) recentSaves().then(setRecent, () => setRecent([]));
+  }, []);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -21,20 +30,51 @@ export function OpenScreen({ onFiles, onPaste, onBatch }: Props) {
         </p>
       </div>
 
-      <label className="block cursor-pointer border-2 border-dashed border-edge bg-panel px-6 py-10 text-center hover:border-accent focus-within:border-accent">
-        <span className="btn btn-primary pointer-events-none">Choose a save file</span>
-        <span className="mt-3 block text-sm opacity-70">or drop it anywhere on this page</span>
-        <input
-          type="file"
-          multiple
-          className="sr-only"
-          onChange={async (event) => {
-            const input = event.currentTarget;
-            onFiles(await readFiles(input.files ?? []));
-            input.value = "";
-          }}
-        />
-      </label>
+      {isDesktop ? (
+        <div className="border-2 border-dashed border-edge bg-panel px-6 py-10 text-center">
+          <button type="button" className="btn btn-primary" onClick={() => onDisk(pickSaves())}>
+            Choose a save file
+          </button>
+          <span className="mt-3 block text-sm opacity-70">or drop it anywhere on this window</span>
+        </div>
+      ) : (
+        <label className="block cursor-pointer border-2 border-dashed border-edge bg-panel px-6 py-10 text-center hover:border-accent focus-within:border-accent">
+          <span className="btn btn-primary pointer-events-none">Choose a save file</span>
+          <span className="mt-3 block text-sm opacity-70">or drop it anywhere on this page</span>
+          <input
+            type="file"
+            multiple
+            className="sr-only"
+            onChange={async (event) => {
+              const input = event.currentTarget;
+              onFiles(await readFiles(input.files ?? []));
+              input.value = "";
+            }}
+          />
+        </label>
+      )}
+
+      {recent.length > 0 && (
+        <section aria-labelledby="recent">
+          <h2 id="recent" className="font-medium">
+            Recent
+          </h2>
+          <ul className="mt-2 divide-y divide-edge border border-edge bg-panel">
+            {recent.map((path) => (
+              <li key={path}>
+                <button
+                  type="button"
+                  className="block w-full cursor-pointer px-3 py-2 text-left hover:text-accent-text"
+                  onClick={() => onDisk(openSaves([path]))}
+                >
+                  <span className="font-medium break-all">{baseName(path)}</span>
+                  <span className="block font-mono text-xs break-all opacity-60">{path}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <form
         className="space-y-2"

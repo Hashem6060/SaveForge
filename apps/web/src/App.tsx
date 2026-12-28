@@ -6,11 +6,20 @@ import {
   type SaveFile,
 } from "@saveforge/core";
 import { useEffect, useRef, useState } from "react";
-import { initialTheme, loadRegistry, readFiles, setTheme, type Theme } from "./browser";
+import { confirmed, initialTheme, loadRegistry, readFiles, setTheme, type Theme } from "./browser";
 import { BatchScreen } from "./components/BatchScreen";
 import { Editor, type OpenFile } from "./components/Editor";
 import { Logo } from "./components/Logo";
 import { OpenScreen } from "./components/OpenScreen";
+import { Updates } from "./components/Updates";
+import {
+  type DiskSave,
+  isDesktop,
+  launchSaves,
+  onCloseRequested,
+  onSavesDropped,
+  openSaves,
+} from "./desktop";
 
 type View =
   | { readonly screen: "open" }
@@ -28,11 +37,12 @@ export function App() {
   const unsaved = useRef(false);
   const opened = useRef(0);
 
-  const canDiscard = () => !unsaved.current || confirm("Discard your unsaved changes?");
+  const canDiscard = async () =>
+    !unsaved.current || (await confirmed("Discard your unsaved changes?"));
 
-  async function open(files: readonly SaveFile[], pasted: boolean) {
+  async function open(files: readonly (SaveFile | DiskSave)[], pasted: boolean) {
     const [first] = files;
-    if (!first || !canDiscard()) return;
+    if (!first || !(await canDiscard())) return;
     try {
       const registry = await loadRegistry();
       setProblem(undefined);
@@ -58,23 +68,52 @@ export function App() {
     }
   }
 
-  function home() {
-    if (!canDiscard()) return;
+  async function home() {
+    if (!(await canDiscard())) return;
     unsaved.current = false;
     setView({ screen: "open" });
   }
 
+  async function openFromDisk(loading: Promise<DiskSave[]>) {
+    try {
+      await open(await loading, false);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
+
+  async function addDropped(loading: Promise<readonly SaveFile[]>) {
+    try {
+      const files = await loading;
+      if (view.screen === "batch") setView({ ...view, files: [...view.files, ...files] });
+      else await open(files, false);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
+
+  // The desktop listeners are set up once but must see the current screen.
+  const latest = useRef({ addDropped, openFromDisk, canDiscard });
+  latest.current = { addDropped, openFromDisk, canDiscard };
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    latest.current.openFromDisk(launchSaves());
+    const listening = [
+      onSavesDropped((paths) => latest.current.addDropped(openSaves(paths))),
+      onCloseRequested(() => latest.current.canDiscard()),
+    ];
+    return () => {
+      for (const stop of listening) stop.then((unlisten) => unlisten());
+    };
+  }, []);
+
   // A file dropped anywhere opens; several go to batch edit.
   useEffect(() => {
     const allow = (event: DragEvent) => event.preventDefault();
-    const drop = async (event: DragEvent) => {
+    const drop = (event: DragEvent) => {
       event.preventDefault();
-      const files = await readFiles(event.dataTransfer?.files ?? []);
-      if (view.screen === "batch") {
-        setView({ ...view, files: [...view.files, ...files] });
-      } else {
-        await open(files, false);
-      }
+      addDropped(readFiles(event.dataTransfer?.files ?? []));
     };
     const leave = (event: BeforeUnloadEvent) => {
       if (unsaved.current) event.preventDefault();
@@ -101,9 +140,11 @@ export function App() {
         <span className="hidden text-sm opacity-60 sm:inline">
           Your files stay on this computer
         </span>
+        <span className="ml-auto" />
+        {isDesktop && <Updates mayRestart={canDiscard} />}
         <button
           type="button"
-          className="btn ml-auto"
+          className="btn"
           onClick={() => {
             const next = theme === "dark" ? "light" : "dark";
             setTheme(next);
@@ -123,6 +164,7 @@ export function App() {
         {view.screen === "open" && (
           <OpenScreen
             onFiles={(files) => open(files, false)}
+            onDisk={openFromDisk}
             onPaste={(code) => open([{ name: "save-code.txt", bytes: encodeUtf8(code) }], true)}
             onBatch={() => openBatch([])}
           />

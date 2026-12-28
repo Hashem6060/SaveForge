@@ -7,6 +7,7 @@ import {
 } from "@saveforge/core";
 import { useMemo, useState } from "react";
 import { download, readFiles } from "../browser";
+import { isDesktop } from "../desktop";
 
 interface Props {
   registry: FormatRegistry;
@@ -20,6 +21,7 @@ export function BatchScreen({ registry, files, onFiles, onClose }: Props) {
   const [path, setPath] = useState("");
   const [value, setValue] = useState("");
   const [preview, setPreview] = useState<{ files: readonly SaveFile[]; results: BatchResult[] }>();
+  const [outcome, setOutcome] = useState<{ tone: "good" | "bad"; text: string }>();
   // Detection reads the whole file, so not on every keystroke.
   const formats = useMemo(
     () => files.map(({ name, bytes }) => registry.detect(bytes, name)[0]?.format.name),
@@ -90,6 +92,7 @@ export function BatchScreen({ registry, files, onFiles, onClose }: Props) {
         onSubmit={(event) => {
           event.preventDefault();
           setPreview({ files, results: batchEdit(registry, files, { path, value }) });
+          setOutcome(undefined);
         }}
       >
         <label className="block text-sm">
@@ -128,11 +131,24 @@ export function BatchScreen({ registry, files, onFiles, onClose }: Props) {
             type="button"
             className="btn btn-primary"
             disabled={edited.length === 0}
-            onClick={() => download("saveforge-batch.zip", zipFiles(edited))}
+            onClick={async () => {
+              try {
+                const target = await download("saveforge-batch.zip", zipFiles(edited));
+                if (target) setOutcome({ tone: "good", text: `Saved ${target}` });
+              } catch (error) {
+                setOutcome({ tone: "bad", text: (error as Error).message });
+              }
+            }}
           >
-            Download {edited.length} edited (.zip)
+            {isDesktop ? "Save" : "Download"} {edited.length} edited (.zip)
           </button>
         </div>
+        <p
+          role="status"
+          className={outcome?.tone === "bad" ? "problem" : "text-sm text-success-text"}
+        >
+          {outcome?.text}
+        </p>
       </form>
     </div>
   );

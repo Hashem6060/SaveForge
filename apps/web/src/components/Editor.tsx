@@ -14,7 +14,8 @@ import {
   sessionBytes,
 } from "@saveforge/core";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { canSaveOver, download, pickFolder } from "../browser";
+import { canSaveOver, confirmed, download, pickFolder } from "../browser";
+import { diskFolder, isDesktop } from "../desktop";
 import { ChangesView } from "./ChangesView";
 import { HexView } from "./HexView";
 import { RawView } from "./RawView";
@@ -25,6 +26,8 @@ export type OpenFile = Opened & {
   readonly name: string;
   readonly bytes: Uint8Array;
   readonly pasted: boolean;
+  /** Where the file lives. Only the desktop app knows. */
+  readonly path?: string;
 };
 
 type Tab = "values" | "browse" | "raw" | "hex" | "changes";
@@ -62,6 +65,8 @@ export function Editor({ file, unsaved, onClose }: Props) {
   /** What the file on disk is believed to hold. */
   const disk = useRef(file.bytes);
   const folder = useRef<Folder>(undefined);
+  /** A held Ctrl+S must not start a second write over the first. */
+  const writing = useRef(false);
 
   const changed = session.history.canUndo || session.source !== file.bytes;
   // After a save-over, undoing everything still leaves the disk out of date.
@@ -95,21 +100,23 @@ export function Editor({ file, unsaved, onClose }: Props) {
   const redo = () => change(() => session.history.redo());
 
   /** Switches between raw bytes and the formats that recognise the file. */
-  function openAs(id: string, next: Tab) {
+  async function openAs(id: string, next: Tab) {
+    const format = file.candidates.find((candidate) => candidate.id === id);
+    // Leaving one format for another starts from the file again.
+    if (format && session.kind === "fields" && changed) {
+      if (!(await confirmed(`Reopen as ${format.name} and discard your changes?`))) return;
+    }
     attempt(() => {
       if (id === "hex") {
         setSession(hexSession(sessionBytes(session)));
         setTab(next);
         return;
       }
-      const format = file.candidates.find((candidate) => candidate.id === id);
       if (!format) return;
       let bytes = file.bytes;
-      if (session.kind === "hex") {
-        // Carry the byte edits over.
-        if (!equalBytes(session.buffer.bytes, bytes)) bytes = session.buffer.bytes.slice();
-      } else if (changed && !confirm(`Reopen as ${format.name} and discard your changes?`)) {
-        return;
+      // Carry the byte edits over.
+      if (session.kind === "hex" && !equalBytes(session.buffer.bytes, bytes)) {
+        bytes = session.buffer.bytes.slice();
       }
       setSession(fieldSession(format, bytes));
       setTab(next);
@@ -143,28 +150,58 @@ export function Editor({ file, unsaved, onClose }: Props) {
     setStatus({ tone: "good", text });
   }
 
-  function save() {
-    const bytes = output();
-    if (!bytes) return;
-    download(file.name, bytes);
-    done(`Downloaded ${file.name}.`);
+  /** One write at a time, with whatever goes wrong shown. */
+  async function write(action: () => Promise<void>) {
+    if (writing.current) return;
+    writing.current = true;
+    try {
+      await action();
+    } catch (error) {
+      if ((error as Error).name !== "AbortError") {
+        setStatus({ tone: "bad", text: (error as Error).message });
+      }
+    } finally {
+      writing.current = false;
+    }
   }
 
-  async function replaceOriginal() {
+  /** A download, or "Save as" on the desktop. */
+  function saveCopy() {
     const bytes = output();
     if (!bytes) return;
     const saved = revision.current;
-    try {
-      folder.current ??= await pickFolder();
-      const backup = await saveOver(folder.current, file.name, disk.current, bytes, new Date());
-      disk.current = bytes.slice();
-      done(`Saved over ${file.name}. Backup: ${backup}`, saved);
-    } catch (error) {
-      folder.current = undefined;
-      if ((error as Error).name === "AbortError") return;
-      setStatus({ tone: "bad", text: (error as Error).message });
-    }
+    write(async () => {
+      const target = await download(file.name, bytes);
+      if (!target) return;
+      if (target === file.path) disk.current = bytes.slice();
+      done(isDesktop ? `Saved to ${target}` : `Downloaded ${file.name}.`, saved);
+    });
   }
+
+  function replaceOriginal() {
+    const bytes = output();
+    if (!bytes) return;
+    const saved = revision.current;
+    write(async () => {
+      try {
+        folder.current ??= file.path ? diskFolder(file.path) : await pickFolder();
+        const backup = await saveOver(folder.current, file.name, disk.current, bytes, new Date());
+        disk.current = bytes.slice();
+        done(`Saved over ${file.name}. Backup: ${backup}`, saved);
+      } catch (error) {
+        folder.current = undefined;
+        throw error;
+      }
+    });
+  }
+
+  function keepOriginal() {
+    write(async () => {
+      await download(backupName(file.name, new Date()), file.bytes);
+    });
+  }
+
+  const save = file.path ? replaceOriginal : saveCopy;
 
   async function copy() {
     const bytes = output();
@@ -262,12 +299,8 @@ export function Editor({ file, unsaved, onClose }: Props) {
         </button>
         <span className="ml-auto flex flex-wrap gap-2">
           {!file.pasted && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => download(backupName(file.name, new Date()), file.bytes)}
-            >
-              Download backup
+            <button type="button" className="btn" onClick={keepOriginal}>
+              {isDesktop ? "Save original as…" : "Download backup"}
             </button>
           )}
           {textual && (
@@ -275,10 +308,17 @@ export function Editor({ file, unsaved, onClose }: Props) {
               Copy code
             </button>
           )}
-          {canSaveOver && !file.pasted && (
-            <button type="button" className="btn" onClick={replaceOriginal}>
-              Save over original
+          {file.path ? (
+            <button type="button" className="btn" onClick={saveCopy}>
+              Save as…
             </button>
+          ) : (
+            canSaveOver &&
+            !file.pasted && (
+              <button type="button" className="btn" onClick={replaceOriginal}>
+                Save over original
+              </button>
+            )
           )}
           <button
             type="button"
@@ -286,7 +326,7 @@ export function Editor({ file, unsaved, onClose }: Props) {
             aria-keyshortcuts="Control+S"
             onClick={save}
           >
-            Download
+            {file.path ? "Save" : isDesktop ? "Save as…" : "Download"}
           </button>
         </span>
       </div>

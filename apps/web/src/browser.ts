@@ -1,4 +1,5 @@
 // Everything that talks to the browser: files, downloads, folders, theme and the SQLite engine.
+// The desktop app runs this too; what differs there is in desktop.ts.
 import {
   createDefaultRegistry,
   type Folder,
@@ -7,6 +8,7 @@ import {
 } from "@saveforge/core";
 import initSqlJs from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm-browser.wasm?url";
+import { isDesktop, saveAs } from "./desktop";
 
 let registry: Promise<FormatRegistry> | undefined;
 
@@ -28,7 +30,12 @@ export function readFiles(files: Iterable<File>): Promise<SaveFile[]> {
   );
 }
 
-export function download(name: string, bytes: Uint8Array): void {
+/**
+ * Hands the bytes to the user: a download in the browser, "Save as" on the desktop.
+ * Resolves to where they went, or undefined when the user cancels.
+ */
+export async function download(name: string, bytes: Uint8Array): Promise<string | undefined> {
+  if (isDesktop) return saveAs(name, bytes);
   const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
   const link = document.createElement("a");
   link.href = url;
@@ -36,6 +43,12 @@ export function download(name: string, bytes: Uint8Array): void {
   link.click();
   // Revoking at once can cancel the download before it starts.
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return name;
+}
+
+/** The desktop shell replaces `confirm` with a dialog that answers later, so always await it. */
+export async function confirmed(question: string): Promise<boolean> {
+  return await confirm(question);
 }
 
 export const canSaveOver = "showDirectoryPicker" in window;
