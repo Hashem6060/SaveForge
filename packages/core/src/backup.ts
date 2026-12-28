@@ -17,6 +17,28 @@ export function backupName(name: string, when: Date): string {
 }
 
 /**
+ * Writes `name` into `folder` without replacing anything the caller has not seen: `known`
+ * is what it believes is there. Undefined, with nothing written, when something else is.
+ */
+export async function saveInto(
+  folder: Folder,
+  name: string,
+  known: Uint8Array | undefined,
+  next: Uint8Array,
+  when: Date,
+): Promise<{ readonly backup: string | undefined } | undefined> {
+  const current = await folder.read(name);
+  if (!current) {
+    await folder.write(name, next);
+    const written = await folder.read(name);
+    if (!written || !equalBytes(written, next)) throw new Error(`Writing "${name}" failed`);
+    return { backup: undefined };
+  }
+  if (!known || !equalBytes(current, known)) return undefined;
+  return { backup: await saveOver(folder, name, current, next, when) };
+}
+
+/**
  * Backs up `name`, writes `next` over it and prunes old backups. Refuses unless the file
  * still holds `expected`: it may have been saved again, or this may be another folder.
  * Returns the backup's name.

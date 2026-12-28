@@ -15,6 +15,7 @@ import {
   hexRows,
   matchesPath,
   openSave,
+  saveInto,
   saveOver,
   searchBytes,
   sessionBytes,
@@ -187,6 +188,23 @@ describe("save over", () => {
     await expect(save(folder, "older", "edited", 1)).rejects.toThrow("has changed since");
     expect(contents()).toEqual({ "slot.sav": "newer" });
     await expect(save(memoryFolder({}).folder, "v0", "v1", 1)).rejects.toThrow("There is no");
+  });
+
+  it("creates a missing file, and replaces one only when its contents are known", async () => {
+    const { folder, contents } = memoryFolder({});
+    const into = (known: string | undefined, next: string, second: number) => {
+      const expected = known === undefined ? undefined : encodeUtf8(known);
+      return saveInto(folder, "slot.sav", expected, encodeUtf8(next), at(second));
+    };
+
+    expect(await into(undefined, "v1", 1)).toEqual({ backup: undefined });
+    // Another tab or the game wrote this: nothing may change without asking.
+    expect(await into(undefined, "v2", 2)).toBeUndefined();
+    expect(await into("stale", "v2", 3)).toBeUndefined();
+    expect(contents()).toEqual({ "slot.sav": "v1" });
+
+    const replaced = await into("v1", "v2", 4);
+    expect(contents()).toEqual({ "slot.sav": "v2", [replaced?.backup ?? ""]: "v1" });
   });
 
   it("leaves the save alone when the backup cannot be written", async () => {

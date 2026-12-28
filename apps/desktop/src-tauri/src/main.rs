@@ -24,6 +24,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             files::pick_saves,
             files::pick_save_path,
+            files::project,
+            files::pick_project,
+            files::close_project,
+            files::project_file,
             files::launch_saves,
             files::recent_saves,
             files::open_save,

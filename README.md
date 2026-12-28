@@ -35,11 +35,14 @@ The format is recognised from the file's contents, not its name.
 
 ## What it does
 
+- Open as many saves as you like in tabs, the same one twice if you want, and compare any two.
 - Search values by name or value, or browse the whole structure.
 - Undo, redo and a before-and-after view of every change.
-- **Save** writes over the original and keeps the last five backups next to it.
+- Saving goes into your project folder. Without one, SaveForge asks where to save every time.
+  Whatever a save replaces is kept as a backup (the last five).
 - Batch edit: set one value across many saves.
 - Drag and drop, recent files and Windows "Open with".
+- Ctrl+T new tab, Ctrl+W close, Ctrl+Tab next, Ctrl+S save.
 
 Close the game before editing its save, and keep a copy of saves you care about.
 

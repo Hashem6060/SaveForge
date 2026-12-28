@@ -1,4 +1,4 @@
-// One open save: format choice, views, undo/redo and the ways to get it back out.
+// One tab's save: format choice, views, undo/redo and the ways to get it back out.
 import {
   backupName,
   decodeUtf8,
@@ -13,9 +13,9 @@ import {
   saveOver,
   sessionBytes,
 } from "@saveforge/core";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { canSaveOver, confirmed, download, pickFolder } from "../browser";
-import { diskFolder, isDesktop } from "../desktop";
+import { baseName, isDesktop, saveAs, save as saveToProject } from "../desktop";
 import { ChangesView } from "./ChangesView";
 import { HexView } from "./HexView";
 import { RawView } from "./RawView";
@@ -45,14 +45,25 @@ interface Status {
   readonly text: string;
 }
 
-interface Props {
-  file: OpenFile;
-  /** Set while closing the tab would lose work. */
-  unsaved: RefObject<boolean>;
-  onClose(): void;
+/** What the window needs to know about a tab: for its marker, closing and comparing. */
+export interface DocState {
+  readonly session: Session;
+  readonly dirty: boolean;
+  /** Desktop: the file this tab saves to. */
+  readonly path: string | undefined;
 }
 
-export function Editor({ file, unsaved, onClose }: Props) {
+interface Props {
+  id: number;
+  file: OpenFile;
+  /** Only the shown tab answers the keyboard. */
+  active: boolean;
+  /** Desktop only: the folder saves go into. */
+  project: string | undefined;
+  onState(id: number, state: DocState): void;
+}
+
+export const Editor = memo(function Editor({ id, file, active, project, onState }: Props) {
   const [session, setSession] = useState<Session>(file.session);
   const [tab, setTab] = useState<Tab>(file.session.kind === "hex" ? "hex" : "values");
   const [status, setStatus] = useState<Status | undefined>(
@@ -64,16 +75,24 @@ export function Editor({ file, unsaved, onClose }: Props) {
   const [savedRevision, setSavedRevision] = useState(0);
   /** What the file on disk is believed to hold. */
   const disk = useRef(file.bytes);
+  /** Desktop: where that was last read from or written to. */
+  const location = useRef(file.path);
   const folder = useRef<Folder>(undefined);
+  /** Other tabs have the same controls, so lookups stay inside this one. */
+  const root = useRef<HTMLDivElement>(null);
+  const ids = useId();
   /** A held Ctrl+S must not start a second write over the first. */
   const writing = useRef(false);
 
   const changed = session.history.canUndo || session.source !== file.bytes;
   // After a save-over, undoing everything still leaves the disk out of date.
   const dirty = (changed || disk.current !== file.bytes) && revision.current !== savedRevision;
+  // Follows "Save as", so the tab is always named for the file it writes.
+  const path = location.current;
+  const name = path ? baseName(path) : file.name;
   useEffect(() => {
-    unsaved.current = dirty;
-  }, [dirty, unsaved]);
+    onState(id, { session, dirty, path });
+  }, [id, session, dirty, path, onState]);
 
   function attempt(action: () => void) {
     try {
@@ -133,7 +152,7 @@ export function Editor({ file, unsaved, onClose }: Props) {
   /** The bytes to save, after committing the field being typed in. */
   function output(): Uint8Array | undefined {
     (document.activeElement as HTMLElement | null)?.blur();
-    if (document.querySelector('[aria-invalid="true"]')) {
+    if (root.current?.querySelector('[aria-invalid="true"]')) {
       setStatus({ tone: "bad", text: "Fix the highlighted value first." });
       return undefined;
     }
@@ -165,16 +184,30 @@ export function Editor({ file, unsaved, onClose }: Props) {
     }
   }
 
-  /** A download, or "Save as" on the desktop. */
-  function saveCopy() {
+  const known = location.current ? { path: location.current, bytes: disk.current } : undefined;
+
+  /** Desktop: `to` is the project-or-ask save, or "Save as", which always asks. */
+  function saveFile(to: typeof saveAs) {
     const bytes = output();
     if (!bytes) return;
     const saved = revision.current;
     write(async () => {
-      const target = await download(file.name, bytes);
-      if (!target) return;
-      if (target === file.path) disk.current = bytes.slice();
-      done(isDesktop ? `Saved to ${target}` : `Downloaded ${file.name}.`, saved);
+      const result = await to(name, bytes, known);
+      if (!result) return;
+      location.current = result.path;
+      disk.current = bytes.slice();
+      const backup = result.backup ? `. Backup: ${result.backup}` : "";
+      done(`Saved to ${result.path}${backup}`, saved);
+    });
+  }
+
+  function downloadCopy() {
+    const bytes = output();
+    if (!bytes) return;
+    const saved = revision.current;
+    write(async () => {
+      await download(file.name, bytes);
+      done(`Downloaded ${file.name}.`, saved);
     });
   }
 
@@ -184,7 +217,7 @@ export function Editor({ file, unsaved, onClose }: Props) {
     const saved = revision.current;
     write(async () => {
       try {
-        folder.current ??= file.path ? diskFolder(file.path) : await pickFolder();
+        folder.current ??= await pickFolder();
         const backup = await saveOver(folder.current, file.name, disk.current, bytes, new Date());
         disk.current = bytes.slice();
         done(`Saved over ${file.name}. Backup: ${backup}`, saved);
@@ -197,11 +230,13 @@ export function Editor({ file, unsaved, onClose }: Props) {
 
   function keepOriginal() {
     write(async () => {
-      await download(backupName(file.name, new Date()), file.bytes);
+      const name = backupName(file.name, new Date());
+      if (isDesktop) await saveAs(name, file.bytes, known);
+      else await download(name, file.bytes);
     });
   }
 
-  const save = file.path ? replaceOriginal : saveCopy;
+  const save = isDesktop ? () => saveFile(saveToProject) : downloadCopy;
 
   async function copy() {
     const bytes = output();
@@ -215,6 +250,7 @@ export function Editor({ file, unsaved, onClose }: Props) {
   }
 
   useEffect(() => {
+    if (!active) return;
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target;
       const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
@@ -232,7 +268,7 @@ export function Editor({ file, unsaved, onClose }: Props) {
         }
       } else if (key === "/" && !typing) {
         event.preventDefault();
-        document.querySelector<HTMLInputElement>("[data-search]")?.focus();
+        root.current?.querySelector<HTMLInputElement>("[data-search]")?.focus();
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -252,9 +288,9 @@ export function Editor({ file, unsaved, onClose }: Props) {
     printableText(session.kind === "hex" ? session.buffer.bytes : session.source) !== undefined;
 
   return (
-    <div className="space-y-4">
+    <div ref={root} className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-1 text-lg font-bold break-all">{file.name}</h1>
+        <h1 className="mr-1 text-lg font-bold break-all">{name}</h1>
         <select
           className="field w-auto!"
           aria-label="Open as"
@@ -273,9 +309,7 @@ export function Editor({ file, unsaved, onClose }: Props) {
         <span className="font-mono text-xs opacity-70">
           {dirty ? "● unsaved changes" : changed ? "saved" : "unchanged"}
         </span>
-        <button type="button" className="btn ml-auto" onClick={onClose}>
-          Open another
-        </button>
+        {path && <span className="w-full font-mono text-xs break-all opacity-50">{path}</span>}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border border-edge bg-panel p-2">
@@ -308,17 +342,15 @@ export function Editor({ file, unsaved, onClose }: Props) {
               Copy code
             </button>
           )}
-          {file.path ? (
-            <button type="button" className="btn" onClick={saveCopy}>
+          {isDesktop && project && (
+            <button type="button" className="btn" onClick={() => saveFile(saveAs)}>
               Save as…
             </button>
-          ) : (
-            canSaveOver &&
-            !file.pasted && (
-              <button type="button" className="btn" onClick={replaceOriginal}>
-                Save over original
-              </button>
-            )
+          )}
+          {!isDesktop && canSaveOver && !file.pasted && (
+            <button type="button" className="btn" onClick={replaceOriginal}>
+              Save over original
+            </button>
           )}
           <button
             type="button"
@@ -326,7 +358,7 @@ export function Editor({ file, unsaved, onClose }: Props) {
             aria-keyshortcuts="Control+S"
             onClick={save}
           >
-            {file.path ? "Save" : isDesktop ? "Save as…" : "Download"}
+            {!isDesktop ? "Download" : project ? "Save to project" : "Save…"}
           </button>
         </span>
       </div>
@@ -358,25 +390,25 @@ export function Editor({ file, unsaved, onClose }: Props) {
       </p>
 
       <div role="tablist" aria-label="Views" className="flex flex-wrap border-b border-edge">
-        {tabs.map((id) => (
+        {tabs.map((view) => (
           <button
-            key={id}
+            key={view}
             type="button"
             role="tab"
-            id={`tab-${id}`}
-            aria-selected={tab === id}
-            aria-controls="view"
+            id={`${ids}-${view}`}
+            aria-selected={tab === view}
+            aria-controls={`${ids}-view`}
             className={`cursor-pointer border-b-4 px-4 py-2 text-sm font-medium ${
-              tab === id ? "border-accent" : "border-transparent opacity-60 hover:opacity-100"
+              tab === view ? "border-accent" : "border-transparent opacity-60 hover:opacity-100"
             }`}
-            onClick={() => show(id)}
+            onClick={() => show(view)}
           >
-            {TABS[id]}
+            {TABS[view]}
           </button>
         ))}
       </div>
 
-      <div id="view" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+      <div id={`${ids}-view`} role="tabpanel" aria-labelledby={`${ids}-${tab}`}>
         {tab === "changes" && <ChangesView session={session} original={file.bytes} />}
         {tab === "hex" && session.kind === "hex" && (
           <HexView
@@ -401,4 +433,4 @@ export function Editor({ file, unsaved, onClose }: Props) {
       </div>
     </div>
   );
-}
+});

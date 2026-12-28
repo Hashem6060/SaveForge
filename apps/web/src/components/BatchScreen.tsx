@@ -13,11 +13,10 @@ interface Props {
   registry: FormatRegistry;
   files: readonly SaveFile[];
   onFiles(files: readonly SaveFile[]): void;
-  onClose(): void;
 }
 
 /** One rule, many saves. The originals are never written; the results come as a zip. */
-export function BatchScreen({ registry, files, onFiles, onClose }: Props) {
+export function BatchScreen({ registry, files, onFiles }: Props) {
   const [path, setPath] = useState("");
   const [value, setValue] = useState("");
   const [preview, setPreview] = useState<{ files: readonly SaveFile[]; results: BatchResult[] }>();
@@ -33,12 +32,7 @@ export function BatchScreen({ registry, files, onFiles, onClose }: Props) {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <div className="flex items-center gap-2">
-        <h1 className="text-2xl font-bold">Batch edit</h1>
-        <button type="button" className="btn ml-auto" onClick={onClose}>
-          Back
-        </button>
-      </div>
+      <h1 className="text-2xl font-bold">Batch edit</h1>
 
       <label className="btn focus-within:border-accent">
         Add save files

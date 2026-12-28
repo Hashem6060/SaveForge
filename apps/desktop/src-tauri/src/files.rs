@@ -1,8 +1,10 @@
 //! File access for the window. It never names a path of its own accord: Rust hands out
-//! the saves the user picked, dropped, passed on the command line or opened before, and
-//! next to each of those only that save's backups can be touched.
+//! the saves the user picked, dropped, passed on the command line or opened before, plus
+//! plain file names inside the project folder the user chose. Next to each of those only
+//! that save's backups can be touched.
 
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -77,12 +79,32 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
-fn recent_list(app: &AppHandle) -> Result<PathBuf, String> {
+/// One of SaveForge's own small settings files.
+fn data_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     let directory = app
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?;
-    Ok(directory.join("recent.json"))
+    Ok(directory.join(name))
+}
+
+fn write_data<T: serde::Serialize>(file: &Path, value: &T) -> io::Result<()> {
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    write_atomic(file, &serde_json::to_vec(value)?)
+}
+
+/// The chosen project folder, if there is one and it still exists.
+fn project_dir(app: &AppHandle) -> Option<PathBuf> {
+    let bytes = fs::read(data_file(app, "project.json").ok()?).ok()?;
+    let folder: PathBuf = serde_json::from_slice(&bytes).ok()?;
+    folder.is_dir().then_some(folder)
+}
+
+/// A bare file name: no folders, no drive and no alternate data stream.
+fn is_plain(name: &str) -> bool {
+    !name.contains(':') && Path::new(name).file_name() == Some(OsStr::new(name))
 }
 
 fn read_recent(list: &Path) -> Vec<PathBuf> {
@@ -99,10 +121,7 @@ fn remember(list: &Path, save: PathBuf) -> io::Result<()> {
     recent.retain(|other| *other != save);
     recent.insert(0, save);
     recent.truncate(RECENT_KEPT);
-    if let Some(directory) = list.parent() {
-        fs::create_dir_all(directory)?;
-    }
-    write_atomic(list, &serde_json::to_vec(&recent)?)
+    write_data(list, &recent)
 }
 
 /// Raw bytes arrive as the request body, so the names travel in percent-encoded headers.
@@ -118,23 +137,69 @@ fn header(request: &Request<'_>, key: &str) -> Result<String, String> {
 
 #[tauri::command(async)]
 pub fn pick_saves(app: AppHandle, granted: State<'_, Granted>) -> Vec<String> {
-    let picked = app
-        .dialog()
-        .file()
-        .blocking_pick_files()
-        .unwrap_or_default();
+    let mut dialog = app.dialog().file();
+    if let Some(folder) = project_dir(&app) {
+        dialog = dialog.set_directory(folder);
+    }
+    let picked = dialog.blocking_pick_files().unwrap_or_default();
     granted.grant(picked.into_iter().filter_map(|file| file.into_path().ok()))
 }
 
-/// Where "Save as" should write. The file does not have to exist yet.
+/// Asks where to write. The file does not have to exist yet. The dialog starts in the
+/// project folder, or else next to `beside`, the file the data came from.
 #[tauri::command(async)]
-pub fn pick_save_path(app: AppHandle, granted: State<'_, Granted>, name: String) -> Option<String> {
-    let chosen = app
-        .dialog()
-        .file()
-        .set_file_name(name)
-        .blocking_save_file()?;
+pub fn pick_save_path(
+    app: AppHandle,
+    granted: State<'_, Granted>,
+    name: String,
+    beside: Option<String>,
+) -> Option<String> {
+    let mut dialog = app.dialog().file().set_file_name(name);
+    let start =
+        project_dir(&app).or_else(|| Some(Path::new(beside.as_deref()?).parent()?.to_path_buf()));
+    if let Some(folder) = start {
+        dialog = dialog.set_directory(folder);
+    }
+    let chosen = dialog.blocking_save_file()?;
     granted.allow(chosen.into_path().ok()?)
+}
+
+#[tauri::command(async)]
+pub fn project(app: AppHandle) -> Option<String> {
+    project_dir(&app)?.to_str().map(str::to_owned)
+}
+
+/// Lets the user choose the folder that saves go into. None when they cancel.
+#[tauri::command(async)]
+pub fn pick_project(app: AppHandle) -> Result<Option<String>, String> {
+    let Some(chosen) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let folder = chosen.into_path().map_err(|error| error.to_string())?;
+    let file = data_file(&app, "project.json")?;
+    write_data(&file, &folder).map_err(|error| error.to_string())?;
+    Ok(folder.to_str().map(str::to_owned))
+}
+
+#[tauri::command(async)]
+pub fn close_project(app: AppHandle) -> Result<(), String> {
+    match fs::remove_file(data_file(&app, "project.json")?) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// Where `name` would be in the project folder. None without a project.
+#[tauri::command(async)]
+pub fn project_file(
+    app: AppHandle,
+    granted: State<'_, Granted>,
+    name: String,
+) -> Result<Option<String>, String> {
+    if !is_plain(&name) {
+        return Err(format!("\"{name}\" is not a file name"));
+    }
+    Ok(project_dir(&app).and_then(|folder| granted.allow(folder.join(name))))
 }
 
 /// Files given on the command line, which is how "Open with" passes them.
@@ -146,7 +211,7 @@ pub fn launch_saves(granted: State<'_, Granted>) -> Vec<String> {
 
 #[tauri::command(async)]
 pub fn recent_saves(app: AppHandle, granted: State<'_, Granted>) -> Result<Vec<String>, String> {
-    Ok(granted.grant(read_recent(&recent_list(&app)?)))
+    Ok(granted.grant(read_recent(&data_file(&app, "recent.json")?)))
 }
 
 /// Reads a granted save and moves it to the top of the recent list.
@@ -160,7 +225,7 @@ pub fn open_save(
     let save = granted.sibling(&path, name.unwrap_or_default())?;
     let bytes = fs::read(&save).map_err(|error| format!("{path}: {error}"))?;
     // The recent list is a convenience: failing to update it must not stop the open.
-    let _ = remember(&recent_list(&app)?, save);
+    let _ = remember(&data_file(&app, "recent.json")?, save);
     Ok(Response::new(bytes))
 }
 
@@ -263,6 +328,24 @@ mod tests {
         assert!(granted.sibling(opened.to_str().unwrap(), "b.sav").is_err());
 
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_project_file_name_cannot_leave_the_project() {
+        for name in ["slot.sav", "my save (2).json", "é.save"] {
+            assert!(is_plain(name), "{name}");
+        }
+        for name in [
+            "",
+            "..",
+            ".",
+            "a/b.sav",
+            "..\\b.sav",
+            "C:\\b.sav",
+            "a.sav:stream",
+        ] {
+            assert!(!is_plain(name), "{name}");
+        }
     }
 
     #[test]

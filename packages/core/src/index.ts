@@ -1,4 +1,4 @@
-export { BACKUPS_KEPT, backupName, type Folder, saveOver } from "./backup";
+export { BACKUPS_KEPT, backupName, type Folder, saveInto, saveOver } from "./backup";
 export {
   applyRule,
   type BatchResult,

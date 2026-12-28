@@ -8,7 +8,7 @@ import {
 } from "@saveforge/core";
 import initSqlJs from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm-browser.wasm?url";
-import { isDesktop, saveAs } from "./desktop";
+import { isDesktop, save } from "./desktop";
 
 let registry: Promise<FormatRegistry> | undefined;
 
@@ -31,11 +31,11 @@ export function readFiles(files: Iterable<File>): Promise<SaveFile[]> {
 }
 
 /**
- * Hands the bytes to the user: a download in the browser, "Save as" on the desktop.
- * Resolves to where they went, or undefined when the user cancels.
+ * Hands the bytes to the user: a download in the browser; on the desktop, into the project
+ * folder or wherever they choose. Resolves to where they went, or undefined on cancel.
  */
 export async function download(name: string, bytes: Uint8Array): Promise<string | undefined> {
-  if (isDesktop) return saveAs(name, bytes);
+  if (isDesktop) return (await save(name, bytes))?.path;
   const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
   const link = document.createElement("a");
   link.href = url;

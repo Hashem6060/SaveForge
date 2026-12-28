@@ -1,6 +1,6 @@
-// The desktop app's side of things: files with real paths, the window's close button
-// and dropped files. Nothing here runs in a browser.
-import { type Folder, type SaveFile, saveOver } from "@saveforge/core";
+// The desktop app's side of things: files with real paths, the project folder, the
+// window's close button and dropped files. Nothing here runs in a browser.
+import { equalBytes, type Folder, type SaveFile, saveInto, saveOver } from "@saveforge/core";
 import { type InvokeArgs, type InvokeOptions, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -57,16 +57,61 @@ export function diskFolder(save: string): Folder {
   };
 }
 
-/** Writes where the user chooses, backing up what was there. Undefined when cancelled. */
-export async function saveAs(name: string, bytes: Uint8Array): Promise<string | undefined> {
-  const path = await call<string | null>("pick_save_path", { name });
+export const projectFolder = () => call<string | null>("project");
+export const pickProject = () => call<string | null>("pick_project");
+export const closeProject = () => call<void>("close_project");
+
+/** A file as SaveForge last read or wrote it. */
+export interface OnDisk {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface Saved {
+  readonly path: string;
+  /** Name of the copy of what was there before, kept next to it. */
+  readonly backup: string | undefined;
+}
+
+/** Asks where to write, backing up whatever is there. Undefined when cancelled. */
+export async function saveAs(
+  name: string,
+  bytes: Uint8Array,
+  known?: OnDisk,
+): Promise<Saved | undefined> {
+  const path = await call<string | null>("pick_save_path", { name, beside: known?.path ?? null });
   if (!path) return undefined;
   const folder = diskFolder(path);
   const chosen = baseName(path);
   const current = await folder.read(chosen);
-  if (current) await saveOver(folder, chosen, current, bytes, new Date());
-  else await folder.write(chosen, bytes);
-  return path;
+  if (!current) {
+    await folder.write(chosen, bytes);
+    return { path, backup: undefined };
+  }
+  // The game may have saved again since. The dialog's own "replace?" cannot know that.
+  const stale = path === known?.path && !equalBytes(current, known.bytes);
+  const question = `"${chosen}" has changed since SaveForge read it. Replace it? A backup is kept.`;
+  // The desktop shell's confirm answers later.
+  if (stale && !(await confirm(question))) return undefined;
+  return { path, backup: await saveOver(folder, chosen, current, bytes, new Date()) };
+}
+
+/**
+ * Writes into the project folder. Asks instead when there is no project, or when the file
+ * there is not the one `known` describes.
+ */
+export async function save(
+  name: string,
+  bytes: Uint8Array,
+  known?: OnDisk,
+): Promise<Saved | undefined> {
+  const path = await call<string | null>("project_file", { name });
+  if (path) {
+    const expected = known?.path === path ? known.bytes : undefined;
+    const written = await saveInto(diskFolder(path), name, expected, bytes, new Date());
+    if (written) return { path, ...written };
+  }
+  return saveAs(name, bytes, known);
 }
 
 export function onSavesDropped(handle: (paths: string[]) => void): Promise<() => void> {
