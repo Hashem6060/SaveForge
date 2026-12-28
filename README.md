@@ -76,5 +76,5 @@ in `apps/desktop/src-tauri/tauri.conf.json`.
 ## Release a new version
 
 Set the version in `apps/desktop/src-tauri/Cargo.toml` (and `Cargo.lock`), commit, and push a
-matching tag such as `v0.1.1`. GitHub builds, signs and publishes it, and installed copies offer
+matching tag such as `v0.0.2`. GitHub builds, signs and publishes it, and installed copies offer
 the update.

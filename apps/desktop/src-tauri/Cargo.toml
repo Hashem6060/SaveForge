@@ -1,6 +1,6 @@
 [package]
 name = "saveforge"
-version = "0.1.0"
+version = "0.0.1"
 description = "Open any save. Forge it into whatever you want."
 edition = "2024"
 publish = false
